@@ -44,6 +44,9 @@ export class Habutat {
     }
 
     this._canvas.addEventListener('contextmenu', (event) => event.preventDefault());
+    // Prevent the long press gesture which otherwise vibrates on mobile while holding a note.
+    this._canvas.addEventListener(
+        'touchstart', (event) => event.preventDefault(), {passive: false});
     this._canvas.addEventListener('pointerdown', (event) => this._onPointerDown(event));
     this._canvas.addEventListener('pointermove', (event) => this._onPointerMove(event));
     this._canvas.addEventListener('pointerup', (event) => this._onPointerUp(event));

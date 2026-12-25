@@ -35,15 +35,18 @@ async function main() {
     await fs.cp(path.join(ROOT_DIR, name), path.join(BUILD_DIR, name), {recursive: true});
   }
 
+  // Version the file URLs, so that browsers do not mix cached files from an earlier build.
+  const version = Date.now();
   await replaceInFile(path.join(BUILD_DIR, 'bundle.js'), [
-    ['../external/barelymusician/src/processor.js', './processor.js'],
+    ['../external/barelymusician/src/processor.js', `./processor.js?v=${version}`],
   ]);
 
   const buildInfo = getBuildInfo();
   await replaceInFile(path.join(BUILD_DIR, 'index.html'), [
-    ['src/main.js', 'bundle.js'],
+    ['src/main.js', `bundle.js?v=${version}`],
+    ['style.css', `style.css?v=${version}`],
     ['</head>', `  <meta name="build" content="${buildInfo}">\n</head>`],
-    ['</footer>', `<small class="build">${buildInfo}</small></footer>`],
+    ['</small>', ` • ${buildInfo}</small>`],
   ]);
 }
 

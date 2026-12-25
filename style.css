@@ -65,11 +65,23 @@ footer {
   position: fixed;
   bottom: 0.75rem;
   width: 100%;
+  color: rgb(255 255 255 / 0.5);
   font-size: 0.75rem;
-  opacity: 0.5;
 }
 
-.build {
+footer a {
+  padding: 0.5rem 0;
+  color: inherit;
+  opacity: 1;
+  transition: color 0.2s;
+}
+
+footer a:hover,
+footer a:focus-visible {
+  color: white;
+}
+
+footer small {
   display: block;
   margin-top: 0.25rem;
   font-size: 0.625rem;
