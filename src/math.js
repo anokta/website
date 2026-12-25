@@ -1,30 +1,11 @@
 /**
- *
- * @param {number} a
- * @param {number} b
- * @param {number} t
- * @returns
+ * Smoothly moves a value towards a target, at the same pace regardless of the frame rate.
+ * @param {number} value
+ * @param {number} target
+ * @param {number} speed
+ * @param {number} dt
+ * @return {number}
  */
-export function lerp(a, b, t) {
-  return a * (1.0 - t) + b * t;
-}
-
-/**
- *
- * @param {number} x
- * @param {number} y
- * @returns
- */
-export function magnitude(x, y) {
-  return x * x + y * y;
-}
-
-/**
- *
- * @param {number} min
- * @param {number} max
- * @returns
- */
-export function randomInt(min, max) {
-  return Math.floor(min + Math.random() * (max - min));
+export function damp(value, target, speed, dt) {
+  return target + (value - target) * Math.exp(-speed * dt);
 }

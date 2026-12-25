@@ -1,13 +1,15 @@
 import {Habutat} from './habutat.js';
 
-const onLoad = async () => {
-  const audioContext = new window.AudioContext();
-  await audioContext.audioWorklet.addModule('../external/barelymusician/src/processor.js');
-  document.body.addEventListener('click', () => audioContext.resume());
+const audioContext = new AudioContext();
 
-  const canvas = document.createElement('canvas');
-  document.body.appendChild(canvas);
+// Browsers only allow audio to start on press for mouse, and on release for touch.
+for (const type of ['mousedown', 'pointerup']) {
+  window.addEventListener(type, () => {
+    if (audioContext.state !== 'running') audioContext.resume();
+  }, {capture: true});
+}
 
-  new Habutat(audioContext, canvas, window);
-};
-window.addEventListener('load', onLoad);
+await audioContext.audioWorklet.addModule(
+    new URL('../external/barelymusician/src/processor.js', import.meta.url));
+
+new Habutat(audioContext, document.querySelector('canvas'));

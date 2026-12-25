@@ -1,42 +1,76 @@
 html,
 body {
+  height: 100%;
   margin: 0;
-  padding: 0;
-  font-family: monospace;
-  font-size: 1.0rem;
   overflow: hidden;
+  background: #070609;
+  color: white;
+  font-family: monospace;
+  font-size: 1rem;
   text-align: center;
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
 canvas {
-  display: block;
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+
+/* Let the canvas be played through the text. */
+header,
+footer {
+  position: relative;
+  pointer-events: none;
+}
+
+h1 {
+  margin: 2rem 0 1.5rem;
+  font-size: clamp(1.25rem, 6vw, 2rem);
+}
+
+nav {
+  display: flex;
+  justify-content: center;
+  gap: 1rem;
 }
 
 a {
-  color: inherit;
-  text-decoration: none;
+  border-radius: 0.5rem;
+  opacity: 0.8;
+  pointer-events: auto;
+  transition: opacity 0.2s;
 }
 
-.about {
+a:hover,
+a:focus-visible {
+  opacity: 1;
+}
+
+a:focus-visible {
+  outline: 2px solid;
+}
+
+img {
+  display: block;
+  filter: invert(1);
+}
+
+footer {
   position: fixed;
-  bottom: 0;
-  left: 0;
+  bottom: 0.75rem;
   width: 100%;
   font-size: 0.75rem;
-  color: white;
-  opacity: 50%;
-  text-align: center;
-  user-select: none;
-  -webkit-user-select: none;
-  -webkit-touch-callout: none;
+  opacity: 0.5;
 }
 
 .build {
   display: block;
-  font-size: 10px;
-  opacity: .8;
-  margin-top: .25rem;
+  margin-top: 0.25rem;
+  font-size: 0.625rem;
 }
