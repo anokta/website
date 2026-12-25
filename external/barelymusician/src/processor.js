@@ -1,12 +1,12 @@
 import Module from './barelymusician.js';
-import {CommandType, EventCallbackType, MessageType} from './command.js'
+import {CommandType, EventCallbackType, MessageType} from './command.js';
 import {INSTRUMENT_CONTROLS, NoteControlType} from './control.js';
 
 const RENDER_QUANTUM_SIZE = 128;
 const STEREO_CHANNEL_COUNT = 2;
 
-const ENGINE_CONFIG_SIZE = 32;  // sizeof(BarelyEngineConfig)
-const SLICE_SIZE = 24;          // sizeof(BarelySlice)
+const ENGINE_CONFIG_SIZE = 24;  // sizeof(BarelyEngineConfig)
+const SLICE_SIZE = 16;          // sizeof(BarelySlice)
 
 class Processor extends AudioWorkletProcessor {
   constructor() {
@@ -33,17 +33,15 @@ class Processor extends AudioWorkletProcessor {
           STEREO_CHANNEL_COUNT * RENDER_QUANTUM_SIZE * Float32Array.BYTES_PER_ELEMENT);
 
       const configPtr = this._module._malloc(ENGINE_CONFIG_SIZE);
-      const configView = new Int32Array(this._module.HEAP32.buffer, configPtr, 8);
-      configView[0] = sampleRate;           // sample_rate
-      configView[1] = 32;                   // max_instrument_count
-      configView[2] = 32;                   // max_performer_count
-      configView[3] = 512;                  // max_task_count
-      configView[4] = 4096;                 // max_command_count
-      configView[5] = RENDER_QUANTUM_SIZE;  // max_frame_count
-      configView[6] = 128;                  // max_slice_count
-      configView[7] = 128;                  // max_voice_count
+      const configView = new Int32Array(this._module.HEAP32.buffer, configPtr, 6);
+      configView[0] = sampleRate;  // sample_rate
+      configView[1] = 32;          // max_instrument_count
+      configView[2] = 32;          // max_performer_count
+      configView[3] = 512;         // max_task_count
+      configView[4] = 128;         // max_slice_count
+      configView[5] = 128;         // max_voice_count
 
-      const allocationSize = this._module._BarelyEngineConfig_GetRequiredAllocationSize(configPtr);
+      const allocationSize = this._module._BarelyEngineConfig_GetRequiredSize(configPtr);
       this._allocationPtr = this._module._malloc(allocationSize * Uint8Array.BYTES_PER_ELEMENT);
       this._engine =
           this._module._BarelyEngine_Create(configPtr, this._allocationPtr, allocationSize);
@@ -75,28 +73,28 @@ class Processor extends AudioWorkletProcessor {
       const latency = Math.max(deltaFrameTime, RENDER_QUANTUM_SIZE / sampleRate);
       this._module._BarelyEngine_Update(this._engine, currentTime + latency);
 
-      const performer_properties = [];
+      const performerProperties = [];
       for (const [handle, value] of this._performers) {
-        performer_properties.push({
+        performerProperties.push({
           handle,
           position: this._module._BarelyPerformer_GetPosition(this._engine, value.performerId),
         });
       }
-      const task_properties = [];
+      const taskProperties = [];
       for (const [handle, value] of this._tasks) {
-        task_properties.push({
+        taskProperties.push({
           handle,
           isActive: this._module._BarelyTask_IsActive(this._engine, value.taskId),
         });
       }
 
-      if (performer_properties.length > 0 || task_properties.length > 0 ||
+      if (performerProperties.length > 0 || taskProperties.length > 0 ||
           this._pendingEventCallbacks.length > 0) {
         this.port.postMessage({
           type: MessageType.UPDATE_SUCCESS,
           eventCallbacks: this._pendingEventCallbacks,
-          performer_properties,
-          task_properties,
+          performerProperties,
+          taskProperties,
         });
         this._pendingEventCallbacks = [];
       }
@@ -153,7 +151,7 @@ class Processor extends AudioWorkletProcessor {
               this._engine, instrumentId, controlTypeIndex,
               INSTRUMENT_CONTROLS[controlTypeIndex].defaultValue);
         }
-        this._instruments.set(command.handle, {instrumentId});
+        this._instruments.set(command.handle, {instrumentId, pitches: new Set()});
       } break;
       case CommandType.INSTRUMENT_DESTROY: {
         const instrumentId = this._instruments.get(command.handle)?.instrumentId;
@@ -163,8 +161,12 @@ class Processor extends AudioWorkletProcessor {
         this._cleanUpInstrumentSampleData(instrumentId);
       } break;
       case CommandType.INSTRUMENT_SET_ALL_NOTES_OFF: {
-        const instrumentId = this._instruments.get(command.handle)?.instrumentId;
-        if (!instrumentId) return;
+        const instrument = this._instruments.get(command.handle);
+        if (!instrument) return;
+        for (const pitch of instrument.pitches) {
+          this._module._BarelyInstrument_SetNoteOff(this._engine, instrument.instrumentId, pitch);
+        }
+        instrument.pitches.clear();
         this._pendingEventCallbacks.push(
             {type: EventCallbackType.INSTRUMENT_ON_ALL_NOTES_OFF, handle: command.handle});
       } break;
@@ -181,9 +183,11 @@ class Processor extends AudioWorkletProcessor {
             this._engine, instrumentId, command.pitch, command.typeIndex, command.value);
       } break;
       case CommandType.INSTRUMENT_SET_NOTE_OFF: {
-        const instrumentId = this._instruments.get(command.handle)?.instrumentId;
-        if (!instrumentId) return;
-        this._module._BarelyInstrument_SetNoteOff(this._engine, instrumentId, command.pitch);
+        const instrument = this._instruments.get(command.handle);
+        if (!instrument) return;
+        instrument.pitches.delete(command.pitch);
+        this._module._BarelyInstrument_SetNoteOff(
+            this._engine, instrument.instrumentId, command.pitch);
         this._pendingEventCallbacks.push({
           type: EventCallbackType.INSTRUMENT_ON_NOTE_OFF,
           handle: command.handle,
@@ -191,16 +195,23 @@ class Processor extends AudioWorkletProcessor {
         });
       } break;
       case CommandType.INSTRUMENT_SET_NOTE_ON: {
-        const instrumentId = this._instruments.get(command.handle)?.instrumentId;
-        if (!instrumentId) return;
+        const instrument = this._instruments.get(command.handle);
+        if (!instrument) return;
+        const instrumentId = instrument.instrumentId;
+        if (instrument.pitches.has(command.pitch)) {
+          // Release the note that is already playing, since restarting it would make a pop.
+          this._module._BarelyInstrument_SetNoteOff(this._engine, instrumentId, command.pitch);
+        }
+        instrument.pitches.add(command.pitch);
         this._module._BarelyInstrument_SetNoteOn(this._engine, instrumentId, command.pitch);
         if (command.gain != 1.0) {
-          this._module._BarelyInstrument_SetControl(
-              this._engine, instrumentId, NoteControlType.GAIN, command.gain);
+          this._module._BarelyInstrument_SetNoteControl(
+              this._engine, instrumentId, command.pitch, NoteControlType.GAIN, command.gain);
         }
         if (command.pitchShift != 0.0) {
-          this._module._BarelyInstrument_SetControl(
-              this._engine, instrumentId, NoteControlType.PITCH_SHIFT, command.pitchShift);
+          this._module._BarelyInstrument_SetNoteControl(
+              this._engine, instrumentId, command.pitch, NoteControlType.PITCH_SHIFT,
+              command.pitchShift);
         }
         this._pendingEventCallbacks.push({
           type: EventCallbackType.INSTRUMENT_ON_NOTE_ON,
@@ -266,7 +277,8 @@ class Processor extends AudioWorkletProcessor {
         if (!otherPerformerId) return;
         this._module._BarelyPerformer_SetPosition(
             this._engine, performerId,
-            this._module._BarelyPerformer_GetPosition(this._engine, otherPerformerId));
+            this._module._BarelyPerformer_GetPosition(this._engine, otherPerformerId) +
+                command.offset);
       } break;
       case CommandType.TASK_CREATE: {
         const taskId = this._module._BarelyPerformer_CreateTask(
@@ -310,10 +322,10 @@ class Processor extends AudioWorkletProcessor {
         this._tasks.set(command.handle, {taskId, callback, callbackPtr});
       } break;
       case CommandType.TASK_DESTROY: {
-        const {taskId, callbackPtr} = this._tasks.get(command.handle);
-        if (!taskId) return;
-        this._module._BarelyTask_Destroy(this._engine, taskId);
-        this._module.removeFunction(callbackPtr);
+        const task = this._tasks.get(command.handle);
+        if (!task) return;
+        this._module._BarelyTask_Destroy(this._engine, task.taskId);
+        this._module.removeFunction(task.callbackPtr);
         this._tasks.delete(command.handle);
       } break;
       case CommandType.TASK_SET_COMMANDS: {
